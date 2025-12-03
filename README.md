@@ -6,140 +6,155 @@ CCNA Day 6- 7 MAC Address Tables, ARP, and Switch Forwarding Behavior
 
 
 
-📌 Overview
+                   192.168.1.0/24  (Same LAN)
 
-This journal entry documents what I learned today while studying for the CCNA.
-The focus was understanding:
-
-How ARP works when devices have empty ARP tables
-
-How switches behave with empty MAC address tables
-
-How ICMP traffic flows through a simple LAN
-
-How to verify forwarding behavior using Packet Tracer Simulation Mode
-
-How to inspect and clear MAC tables using Cisco CLI
-
-🖧 Network Topology
-          +-------------+          +-------------+
-          |   Switch 1  |----------|   Switch 2  |
-          +------+------+          +------+------+
-                 |                        |
-       ----------                         ----------
-       |                                           |
-   +---+---+                                   +---+---+
-   | PC1   |                                   | PC3   |
-   +-------+                                   +-------+
-           \                                   /
-            \                                 /
-             \                               /
-              \                             /
-               \                           /
-                \                         /
-                 \                       /
-                   +-------+
-                   | PC2   |
-                   +-------+
+              PC1 (.1)                     PC3 (.3)
+               | F0/1                       | F0/1
+               |                            |
+             +-------+     G0/1     +-------+
+             | SW1   |--------------| SW2   |
+             +-------+              +-------+
+               | F0/2                 | F0/2
+               |                      |
+              PC2 (.2)               PC4 (.4)
 
 
-All devices begin with:
+Important details based on the actual diagram:
 
-Empty MAC address tables on both switches
+All PCs are on the same subnet (192.168.1.0/24)
 
-Empty ARP tables on all PCs
+SW1 uplinks to SW2 via G0/1 → G0/1
+
+PC1 & PC2 connect to SW1
+
+PC3 & PC4 connect to SW2
+
+All switches start with empty MAC address tables
+
+All PCs start with empty ARP tables
 
 🧠 What I Learned Today
-1️⃣ What happens when PC1 pings PC3 (with empty ARP & MAC tables)?
-Step 1 — PC1 performs ARP
+1️⃣ When PC1 pings PC3, what messages are sent and who receives them?
 
-PC1 doesn’t know PC3’s MAC, so it sends:
+Since both devices start with empty ARP tables and empty MAC tables, the following sequence occurs:
 
-ARP Request: "Who has 192.168.x.x? Tell PC1"
+🔹 Step 1 — PC1 needs PC3’s MAC address
 
-Who receives the ARP Request?
+PC1 tries to ping 192.168.1.3 (PC3), but it does not know PC3’s MAC address.
 
-Switch 1 floods it out all ports except the ingress
+PC1 sends an ARP Request (Broadcast):
+Who has 192.168.1.3? Tell 192.168.1.1
 
-The broadcast continues to Switch 2
+ARP Request travels like this:
+Device	Behavior
+SW1	Floods ARP Request out F0/2 and G0/1 (all ports except incoming)
+PC2	Receives it (ignores; not its IP)
+SW2	Floods ARP Request out F0/1 and F0/2
+PC3	Receives it (this is its IP)
+PC4	Receives it (ignores; not its IP)
 
-PC2 and PC3 both receive it
+All PCs (PC1, PC2, PC3, PC4) receive the ARP Request.
 
-Step 2 — PC3 responds
+🔹 Step 2 — PC3 replies with a Unicast ARP Reply
 
-PC3 sends an ARP Reply (unicast):
+PC3 sends:
 
-192.168.x.x is at <MAC_OF_PC3>
+192.168.1.3 is at <MAC-PC3>
+
+ARP Reply travels back unicast:
+Hop	Behavior
+PC3 → SW2	Switch learns MAC-PC3 on F0/1
+SW2 → SW1	Forwards out G0/1 (knows destination is unknown → still floods direction of SW1)
+SW1 → PC1	Switch learns MAC-PC1 on F0/1, and forwards the reply to PC1
 
 
-Switches learn:
+🔹 Step 3 — ICMP Ping Begins
 
-PC3's MAC address → interface it came in on
+Now both devices have ARP entries:
 
-Later, PC1's MAC address → interface the reply returns on
+PC1 knows PC3’s MAC
 
-Step 3 — ICMP Echo (ping) begins
+PC3 knows PC1’s MAC
 
-Now that ARP is complete:
+ICMP Echo Request (PC1 → PC3)
+→ SW1 forwards based on learned MAC
+→ SW2 forwards based on learned MAC
+→ PC3 responds with ICMP Echo Reply
 
-PC1 sends ICMP Echo Request → forwarded unicast
+This section verifies that once MAC tables and ARP tables are populated:
 
-PC3 sends ICMP Echo Reply → forwarded unicast back
+Switches use unicast forwarding
 
-Switches now forward based on their populated MAC tables, not flooding.
+No more broadcasts occur for this flow
 
-🧪 2️⃣ Verification in Packet Tracer (Simulation Mode)
+🧪 2️⃣ Packet Tracer Simulation Mode Verification
 
-I used Simulation Mode to visually inspect each packet:
+Using simulation mode, I observed:
 
-Frame Type	Broadcast	Unicast	Receivers
-ARP Request	✅ Yes	❌ No	All devices
-ARP Reply	❌ No	✅ Yes	Toward PC1 only
-ICMP Echo Request	❌ No	✅ Yes	PC3
-ICMP Echo Reply	❌ No	✅ Yes	PC1
+Message Type	Broadcast?	Recipients
+ARP Request	✅ Yes	PC1, PC2, PC3, PC4
+ARP Reply	❌ No (Unicast)	PC1 only
+ICMP Echo Request	❌ No	PC3
+ICMP Echo Reply	❌ No	PC1
 📘 3️⃣ Generating Traffic to Populate MAC Tables
 
-To allow switches to fully learn MACs, I pinged between all PCs:
+I pinged between:
 
-PC1 ↔ PC2  
-PC2 ↔ PC3  
+PC1 ↔ PC2
+
 PC1 ↔ PC3
 
+PC2 ↔ PC4
 
-This ensured every MAC address appeared in each switch’s CAM table.
+PC3 ↔ PC4
 
-🔍 4️⃣ Inspecting MAC Addresses Using Cisco Commands
+This allowed:
 
-On each switch:
+SW1 to learn MACs of PC1 and PC2
+
+SW2 to learn MACs of PC3 and PC4
+
+Both switches to learn each other’s MACs over G0/1
+
+🔍 4️⃣ Identifying MAC Addresses Using 'show' Commands
+
+On both switches:
 
 show mac address-table
 show mac address-table dynamic
 show arp
 
 
-This showed:
+Findings:
 
-MAC → Interface mappings
+MAC addresses appear mapped to correct ports
 
-Dynamic learning entries
+SW1 learns PC1 on F0/1, PC2 on F0/2, and SW2 on G0/1
 
-ARP resolution for all PCs
+SW2 learns PC3 on F0/1, PC4 on F0/2, and SW1 on G0/1
 
-🧹 5️⃣ Clearing the MAC Table
+🧹 5️⃣ Clearing MAC Address Tables
 
-To reset switch learning behavior:
+To reset learning:
 
 clear mac address-table dynamic
 
 
-After clearing, switches again flooded unknown frames—confirming how learning resets.
+Result:
+
+Both switches return to unknown unicast flooding
+
+ARP Requests broadcast again on next ping
+
+MAC learning restarts from scratch
 
 📚 Key Takeaways
 
-✔ ARP Requests are broadcast; ARP Replies are unicast
-✔ Switches flood unknown unicast frames when their MAC tables are empty
-✔ Simulation Mode is invaluable for visualizing frame flow
-✔ Switches dynamically learn MAC addresses based on the source of incoming frames
-✔ Clearing the CAM table resets the learning process
+✔ ARP Requests are broadcast to all devices
+✔ ARP Replies are unicast to the requester
+✔ Switches learn MAC addresses based on source frames, not destinations
+✔ ICMP uses unicast forwarding once ARP is resolved
+✔ Clearing the MAC table allows you to observe the initial flooding behavior again
+✔ Simulation Mode in Packet Tracer is perfect for visualizing frame-by-frame traffic
 
 <img width="762" height="506" alt="Screenshot 2025-12-03 at 1 06 58 PM" src="https://github.com/user-attachments/assets/be86cdd8-7e44-4c82-8729-107ee7192b0d" />
